@@ -334,33 +334,43 @@ func buildCharMap[T any](subParsers []Parser[T]) (cm *[256][]int, eofCandidates 
 	}
 
 	if len(fallback) != 0 {
-		// Match only reads candidate lists. Cap at length so appending to a
-		// shared default entry allocates independent storage.
-		fallback = fallback[:len(fallback):len(fallback)]
-		for b := 0; b < 256; b++ {
-			specific := cm[b]
-			if len(specific) == 0 {
-				cm[b] = fallback
-				continue
-			}
-			// Both lists contain disjoint child indices in grammar order.
-			// Preserve that order: concatenating would change ordered choice.
-			merged := make([]int, 0, len(fallback)+len(specific))
-			fi, si := 0, 0
-			for fi < len(fallback) && si < len(specific) {
-				if fallback[fi] < specific[si] {
-					merged = append(merged, fallback[fi])
-					fi++
-				} else {
-					merged = append(merged, specific[si])
-					si++
-				}
-			}
-			merged = append(merged, fallback[fi:]...)
-			merged = append(merged, specific[si:]...)
-			cm[b] = merged
-		}
+		mergeCharMapFallback(cm, fallback)
 	}
 
 	return cm, eofCandidates
+}
+
+// mergeCharMapFallback publishes fallback entries after the byte-specific lists
+// are complete. Keep this merge outside the generic builder: grammars without
+// fallback candidates do not call it, and do not need its merge code in each
+// instantiated buildCharMap body.
+//
+//go:noinline
+func mergeCharMapFallback(cm *[256][]int, fallback []int) {
+	// Match only reads candidate lists. Cap at length so appending to a
+	// shared default entry allocates independent storage.
+	fallback = fallback[:len(fallback):len(fallback)]
+	for b := 0; b < 256; b++ {
+		specific := cm[b]
+		if len(specific) == 0 {
+			cm[b] = fallback
+			continue
+		}
+		// Both lists contain disjoint child indices in grammar order.
+		// Preserve that order: concatenating would change ordered choice.
+		merged := make([]int, 0, len(fallback)+len(specific))
+		fi, si := 0, 0
+		for fi < len(fallback) && si < len(specific) {
+			if fallback[fi] < specific[si] {
+				merged = append(merged, fallback[fi])
+				fi++
+			} else {
+				merged = append(merged, specific[si])
+				si++
+			}
+		}
+		merged = append(merged, fallback[fi:]...)
+		merged = append(merged, specific[si:]...)
+		cm[b] = merged
+	}
 }

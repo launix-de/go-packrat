@@ -313,3 +313,47 @@ func BenchmarkBuildCharMapFallbackStorage(b *testing.B) {
 		}
 	}
 }
+
+// A grammar with only nonempty, known FIRST sets must stay byte-specific. The
+// complete matrix is independent of either builder's implementation.
+func TestSharedCharMapNoFallbackPreservesEveryByteAndEOF(t *testing.T) {
+	a := NewAtomParser("lower-a", "a", false, false)
+	children := []Parser[string]{
+		a,
+		NewAtomParser("both-b", "b", true, false),
+		NewRegexParser(func(s string) string { return s }, `[ac]`, false, false),
+		a, // same parser pointer, separate ordered alternative
+		NewAtomParser("utf8", "\xc3\xa9", false, false),
+		NewAtomParser("nul", "\x00", false, false),
+		NewAtomParser("high", "\xff", false, false),
+		NewRegexParser(func(s string) string { return s }, `[0-9]`, false, false),
+	}
+	cm, eof := buildCharMap(children)
+	if eof != nil {
+		t.Fatalf("nonnullable grammar gained EOF candidates: %v", eof)
+	}
+	for b := 0; b < 256; b++ {
+		var want []int
+		switch byte(b) {
+		case 'a':
+			want = []int{0, 2, 3}
+		case 'b', 'B':
+			want = []int{1}
+		case 'c':
+			want = []int{2}
+		case 0xc3:
+			want = []int{4}
+		case 0:
+			want = []int{5}
+		case 0xff:
+			want = []int{6}
+		default:
+			if byte(b) >= '0' && byte(b) <= '9' {
+				want = []int{7}
+			}
+		}
+		if !reflect.DeepEqual(cm[b], want) {
+			t.Fatalf("no-fallback byte %02x candidates = %v, want %v", b, cm[b], want)
+		}
+	}
+}
