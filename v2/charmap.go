@@ -302,6 +302,7 @@ func splitAlternatives(rs string) []string {
 // buildCharMap constructs the character dispatch map for an OrParser.
 func buildCharMap[T any](subParsers []Parser[T]) (cm *[256][]int, eofCandidates []int) {
 	cm = &[256][]int{}
+	var fallback []int
 
 	for idx, child := range subParsers {
 		visited := make(map[any]bool)
@@ -317,13 +318,11 @@ func buildCharMap[T any](subParsers []Parser[T]) (cm *[256][]int, eofCandidates 
 		}
 
 		if canEOF || !hasBytes {
-			// Parser can match empty, or analysis was incomplete (e.g. left
-			// recursion broke the cycle with no bytes). Add to all entries.
+			// These candidates apply to every byte. Keep one immutable list
+			// until all byte-specific lists have been collected.
+			fallback = append(fallback, idx)
 			if canEOF {
 				eofCandidates = append(eofCandidates, idx)
-			}
-			for b := 0; b < 256; b++ {
-				cm[b] = append(cm[b], idx)
 			}
 		} else {
 			for b := 0; b < 256; b++ {
@@ -331,6 +330,35 @@ func buildCharMap[T any](subParsers []Parser[T]) (cm *[256][]int, eofCandidates 
 					cm[b] = append(cm[b], idx)
 				}
 			}
+		}
+	}
+
+	if len(fallback) != 0 {
+		// Match only reads candidate lists. Cap at length so appending to a
+		// shared default entry allocates independent storage.
+		fallback = fallback[:len(fallback):len(fallback)]
+		for b := 0; b < 256; b++ {
+			specific := cm[b]
+			if len(specific) == 0 {
+				cm[b] = fallback
+				continue
+			}
+			// Both lists contain disjoint child indices in grammar order.
+			// Preserve that order: concatenating would change ordered choice.
+			merged := make([]int, 0, len(fallback)+len(specific))
+			fi, si := 0, 0
+			for fi < len(fallback) && si < len(specific) {
+				if fallback[fi] < specific[si] {
+					merged = append(merged, fallback[fi])
+					fi++
+				} else {
+					merged = append(merged, specific[si])
+					si++
+				}
+			}
+			merged = append(merged, fallback[fi:]...)
+			merged = append(merged, specific[si:]...)
+			cm[b] = merged
 		}
 	}
 
