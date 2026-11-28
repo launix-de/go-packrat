@@ -19,3 +19,6 @@ jobs:
       - name: Race test v2
         working-directory: v2
         run: go test -race ./...
+      - name: Measure fallback dispatch allocations
+        working-directory: v2
+        run: go test -run '^$' -bench '^BenchmarkBuildCharMapFallbackStorage$' -benchmem -count=5
